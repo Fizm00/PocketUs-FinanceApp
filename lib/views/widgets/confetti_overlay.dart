@@ -114,24 +114,22 @@ class _ConfettiScreenState extends State<_ConfettiScreen> with SingleTickerProvi
 
   void _updateParticles() {
     if (!mounted) return;
-    setState(() {
-      for (var p in _particles) {
-        // Apply gravity
-        p.vy += 0.15;
-        // Apply air resistance / drag
-        p.vx *= 0.98;
-        p.vy *= 0.98;
-        // Apply wind drift
-        p.vx += sin(_controller.value * 2 * pi + p.x) * 0.05;
+    for (var p in _particles) {
+      // Apply gravity
+      p.vy += 0.15;
+      // Apply air resistance / drag
+      p.vx *= 0.98;
+      p.vy *= 0.98;
+      // Apply wind drift
+      p.vx += sin(_controller.value * 2 * pi + p.x) * 0.05;
 
-        // Move
-        p.x += p.vx;
-        p.y += p.vy;
-        
-        // Spin
-        p.angle += p.rotationSpeed;
-      }
-    });
+      // Move
+      p.x += p.vx;
+      p.y += p.vy;
+      
+      // Spin
+      p.angle += p.rotationSpeed;
+    }
   }
 
   @override
@@ -152,10 +150,15 @@ class _ConfettiScreenState extends State<_ConfettiScreen> with SingleTickerProvi
           opacity: _opacity,
           child: Stack(
             children: [
-              // 1. Particle Painter canvas
-              CustomPaint(
-                size: Size.infinite,
-                painter: _ConfettiPainter(particles: _particles),
+              // 1. Particle Painter canvas wrapped in AnimatedBuilder to isolate repaints
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) {
+                  return CustomPaint(
+                    size: Size.infinite,
+                    painter: _ConfettiPainter(particles: _particles),
+                  );
+                },
               ),
               // 2. Success Banner Overlay
               Center(

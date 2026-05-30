@@ -16,6 +16,14 @@ class FinanceProvider with ChangeNotifier {
   List<Goal> _goals = [];
   List<RecurringTransaction> _recurringTransactions = [];
 
+  // Cached variables for UI calculations
+  double _monthlyIncome = 0.0;
+  double _monthlyExpense = 0.0;
+  double _netWorth = 0.0;
+  double _totalGoalSavings = 0.0;
+  double _totalAssets = 0.0;
+  List<Map<String, dynamic>> _insights = [];
+
   List<Wallet> get wallets => _wallets;
   List<Transaction> get transactions => _transactions;
   List<Category> get categories => _categories;
@@ -23,11 +31,11 @@ class FinanceProvider with ChangeNotifier {
   List<Goal> get goals => _goals;
   List<RecurringTransaction> get recurringTransactions => _recurringTransactions;
 
-  double get totalGoalSavings {
-    return _goals.fold(0.0, (sum, goal) => sum + goal.savedAmount);
-  }
-
-  double get totalAssets => netWorth + totalGoalSavings;
+  double get monthlyIncome => _monthlyIncome;
+  double get monthlyExpense => _monthlyExpense;
+  double get netWorth => _netWorth;
+  double get totalGoalSavings => _totalGoalSavings;
+  double get totalAssets => _totalAssets;
 
   // Initialize and load all data from Hive
   void init() {
@@ -48,6 +56,9 @@ class FinanceProvider with ChangeNotifier {
     
     // Process automatic recurring transactions schedules
     _processRecurringTransactions();
+    
+    // Recalculate cached metrics and insights
+    _calculateMetricsAndInsights();
     
     notifyListeners();
   }
@@ -115,33 +126,14 @@ class FinanceProvider with ChangeNotifier {
       _transactions = transactionBox.values.toList()
         ..sort((a, b) => b.date.compareTo(a.date));
       _recurringTransactions = recurringBox.values.toList();
+      
+      // Recalculate metrics and insights, and notify listeners
+      _calculateMetricsAndInsights();
+      notifyListeners();
     }
   }
 
-  // Calculated Net Worth
-  double get netWorth {
-    return _wallets.fold(0.0, (sum, wallet) => sum + wallet.balance);
-  }
 
-  // Helper to check if a date is within the current calendar month
-  bool _isCurrentMonth(DateTime date) {
-    final now = DateTime.now();
-    return date.year == now.year && date.month == now.month;
-  }
-
-  // Monthly Income
-  double get monthlyIncome {
-    return _transactions
-        .where((tx) => tx.type == 'income' && _isCurrentMonth(tx.date))
-        .fold(0.0, (sum, tx) => sum + tx.amount);
-  }
-
-  // Monthly Expense
-  double get monthlyExpense {
-    return _transactions
-        .where((tx) => tx.type == 'expense' && _isCurrentMonth(tx.date))
-        .fold(0.0, (sum, tx) => sum + tx.amount);
-  }
 
   // Recent transactions (limit to 5)
   List<Transaction> get recentTransactions {
@@ -294,11 +286,18 @@ class FinanceProvider with ChangeNotifier {
 
   // Check Category Budget Spent
   double getSpentForCategory(String categoryId, String month) {
+    final parts = month.split('-');
+    if (parts.length != 2) return 0.0;
+    final targetYear = int.tryParse(parts[0]);
+    final targetMonth = int.tryParse(parts[1]);
+    if (targetYear == null || targetMonth == null) return 0.0;
+
     return _transactions
         .where((tx) => 
             tx.categoryId == categoryId && 
             tx.type == 'expense' && 
-            DateFormat('yyyy-MM').format(tx.date) == month)
+            tx.date.year == targetYear && 
+            tx.date.month == targetMonth)
         .fold(0.0, (sum, tx) => sum + tx.amount);
   }
 
@@ -543,20 +542,52 @@ class FinanceProvider with ChangeNotifier {
   }
 
   // --- LOCAL FINANCIAL INSIGHTS LOGIC ---
+  // Return cached insights
   List<Map<String, dynamic>> getLocalInsights() {
-    final List<Map<String, dynamic>> insights = [];
+    return _insights;
+  }
+
+  // Recalculate metrics and generate insights list
+  void _calculateMetricsAndInsights() {
     final now = DateTime.now();
+    final monthStr = DateFormat('yyyy-MM').format(now);
 
-    // 1. Cash Buffer / Health Insight
-    if (netWorth > 0) {
+    // 1. Calculate Wallet Net Worth
+    _netWorth = _wallets.fold(0.0, (sum, wallet) => sum + wallet.balance);
+
+    // 2. Calculate Goal Savings
+    _totalGoalSavings = _goals.fold(0.0, (sum, goal) => sum + goal.savedAmount);
+
+    // 3. Total Assets
+    _totalAssets = _netWorth + _totalGoalSavings;
+
+    // 4. Calculate Monthly Income, Expense, and Category Spent in a single loop
+    double tempMonthlyIncome = 0.0;
+    double tempMonthlyExpense = 0.0;
+    final Map<String, double> categorySpentThisMonth = {};
+
+    for (final tx in _transactions) {
+      if (tx.date.year == now.year && tx.date.month == now.month) {
+        if (tx.type == 'income') {
+          tempMonthlyIncome += tx.amount;
+        } else if (tx.type == 'expense') {
+          tempMonthlyExpense += tx.amount;
+          categorySpentThisMonth[tx.categoryId] = (categorySpentThisMonth[tx.categoryId] ?? 0.0) + tx.amount;
+        }
+      }
+    }
+    _monthlyIncome = tempMonthlyIncome;
+    _monthlyExpense = tempMonthlyExpense;
+
+    // 5. Generate Insights list
+    final List<Map<String, dynamic>> insights = [];
+
+    // Cash Buffer / Health Insight
+    if (_netWorth > 0) {
       final currentDay = now.day;
-      final expensesThisMonth = _transactions
-          .where((tx) => tx.type == 'expense' && tx.date.year == now.year && tx.date.month == now.month)
-          .fold(0.0, (sum, tx) => sum + tx.amount);
-
-      final avgDailySpend = expensesThisMonth / (currentDay > 0 ? currentDay : 1);
+      final avgDailySpend = tempMonthlyExpense / (currentDay > 0 ? currentDay : 1);
       if (avgDailySpend > 0) {
-        final daysLeft = netWorth / avgDailySpend;
+        final daysLeft = _netWorth / avgDailySpend;
         if (daysLeft < 7) {
           insights.add({
             'title': 'Peringatan Saldo Menipis',
@@ -575,11 +606,11 @@ class FinanceProvider with ChangeNotifier {
       }
     }
 
-    // 2. Saving Target Progress Insight
+    // Saving Target Progress Insight
     final settingsBox = DatabaseHelper.getSettingsBox();
     final monthlySavingTarget = settingsBox.get('monthly_saving_target', defaultValue: 0.0) as double;
     if (monthlySavingTarget > 0) {
-      final savings = monthlyIncome - monthlyExpense;
+      final savings = tempMonthlyIncome - tempMonthlyExpense;
       if (savings > 0) {
         final progress = (savings / monthlySavingTarget) * 100;
         if (progress >= 100) {
@@ -600,11 +631,10 @@ class FinanceProvider with ChangeNotifier {
       }
     }
 
-    // 3. Category Budget Status Insight
+    // Category Budget Status Insight
     for (final budget in _budgets) {
-      final monthStr = DateFormat('yyyy-MM').format(now);
       if (budget.month == monthStr && budget.limitAmount > 0) {
-        final spent = getSpentForCategory(budget.categoryId, monthStr);
+        final spent = categorySpentThisMonth[budget.categoryId] ?? 0.0;
         final progress = (spent / budget.limitAmount) * 100;
 
         final category = _categories.firstWhere(
@@ -641,6 +671,6 @@ class FinanceProvider with ChangeNotifier {
       });
     }
 
-    return insights;
+    _insights = insights;
   }
 }

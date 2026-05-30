@@ -60,12 +60,13 @@ class _FadeInSlideState extends State<FadeInSlide> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
+      child: widget.child,
       builder: (context, child) {
         return Opacity(
           opacity: _opacityAnimation.value,
           child: Transform.translate(
             offset: _slideAnimation.value,
-            child: widget.child,
+            child: child,
           ),
         );
       },

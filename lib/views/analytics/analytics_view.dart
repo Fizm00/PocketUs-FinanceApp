@@ -66,20 +66,18 @@ class _AnalyticsViewState extends State<AnalyticsView> {
     final transactions = financeProvider.transactions;
     final categories = financeProvider.categories;
 
-    // Filter calculations for the selected month
-    final income = transactions
-        .where((tx) =>
-            tx.type == 'income' &&
-            tx.date.year == _selectedDate.year &&
-            tx.date.month == _selectedDate.month)
-        .fold(0.0, (sum, tx) => sum + tx.amount);
-
-    final expense = transactions
-        .where((tx) =>
-            tx.type == 'expense' &&
-            tx.date.year == _selectedDate.year &&
-            tx.date.month == _selectedDate.month)
-        .fold(0.0, (sum, tx) => sum + tx.amount);
+    // Filter calculations for the selected month in a single pass
+    double income = 0.0;
+    double expense = 0.0;
+    for (final tx in transactions) {
+      if (tx.date.year == _selectedDate.year && tx.date.month == _selectedDate.month) {
+        if (tx.type == 'income') {
+          income += tx.amount;
+        } else if (tx.type == 'expense') {
+          expense += tx.amount;
+        }
+      }
+    }
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBg : AppColors.lightBg,

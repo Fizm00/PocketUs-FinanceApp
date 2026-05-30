@@ -337,45 +337,50 @@ class _AllTransactionsViewState extends State<AllTransactionsView> {
     // Advanced search / filtering calculations
     final minAmt = double.tryParse(_minAmountController.text.replaceAll('.', ''));
     final maxAmt = double.tryParse(_maxAmountController.text.replaceAll('.', ''));
+    final query = _searchQuery.trim().toLowerCase();
+
+    // Cache categories and wallets names in lowercase for fast lookups
+    final Map<String, String> categoryNameLower = {
+      for (final c in financeProvider.categories) c.id: c.name.toLowerCase()
+    };
+    final Map<String, String> walletNameLower = {
+      for (final w in financeProvider.wallets) w.id: w.name.toLowerCase()
+    };
 
     final filteredTransactions = financeProvider.transactions.where((tx) {
-      final matchesFilter = _selectedFilter == 'all' || tx.type == _selectedFilter;
+      // 1. Filter by transaction type
+      if (_selectedFilter != 'all' && tx.type != _selectedFilter) return false;
 
-      final category = financeProvider.categories.firstWhere(
-        (c) => c.id == tx.categoryId,
-        orElse: () => Category(id: '', name: 'Lainnya', iconName: 'category', colorValue: 0, type: ''),
-      );
-      final wallet = financeProvider.wallets.firstWhere(
-        (w) => w.id == tx.walletId,
-        orElse: () => Wallet(id: '', name: 'Dompet', balance: 0, type: '', colorValue: 0, iconName: ''),
-      );
+      // 2. Filter by category selection
+      if (_selectedCategoryIds.isNotEmpty && !_selectedCategoryIds.contains(tx.categoryId)) {
+        return false;
+      }
 
-      final matchesSearch = tx.description.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          category.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          wallet.name.toLowerCase().contains(_searchQuery.toLowerCase());
+      // 3. Filter by wallet selection
+      if (_selectedWalletIds.isNotEmpty && !_selectedWalletIds.contains(tx.walletId)) {
+        return false;
+      }
 
-      bool matchesDate = true;
+      // 4. Filter by amount range
+      if (minAmt != null && tx.amount < minAmt) return false;
+      if (maxAmt != null && tx.amount > maxAmt) return false;
+
+      // 5. Filter by date range
       if (_selectedDateRange != null) {
         final start = DateTime(_selectedDateRange!.start.year, _selectedDateRange!.start.month, _selectedDateRange!.start.day, 0, 0, 0);
         final end = DateTime(_selectedDateRange!.end.year, _selectedDateRange!.end.month, _selectedDateRange!.end.day, 23, 59, 59);
-        matchesDate = tx.date.isAfter(start) && tx.date.isBefore(end);
+        if (tx.date.isBefore(start) || tx.date.isAfter(end)) return false;
       }
 
-      bool matchesAmount = true;
-      if (minAmt != null && tx.amount < minAmt) matchesAmount = false;
-      if (maxAmt != null && tx.amount > maxAmt) matchesAmount = false;
-
-      bool matchesCategories = true;
-      if (_selectedCategoryIds.isNotEmpty && !_selectedCategoryIds.contains(tx.categoryId)) {
-        matchesCategories = false;
+      // 6. Filter by search query (only run string operations if query is not empty)
+      if (query.isNotEmpty) {
+        final matchesDesc = tx.description.toLowerCase().contains(query);
+        final matchesCat = categoryNameLower[tx.categoryId]?.contains(query) ?? false;
+        final matchesWall = walletNameLower[tx.walletId]?.contains(query) ?? false;
+        if (!matchesDesc && !matchesCat && !matchesWall) return false;
       }
 
-      bool matchesWallets = true;
-      if (_selectedWalletIds.isNotEmpty && !_selectedWalletIds.contains(tx.walletId)) {
-        matchesWallets = false;
-      }
-
-      return matchesFilter && matchesSearch && matchesDate && matchesAmount && matchesCategories && matchesWallets;
+      return true;
     }).toList();
 
     return Scaffold(

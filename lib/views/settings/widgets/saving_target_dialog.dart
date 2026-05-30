@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../providers/finance_provider.dart';
 import '../../../providers/settings_provider.dart';
 
 class SavingTargetDialog extends StatefulWidget {
@@ -104,6 +106,14 @@ class _SavingTargetDialogState extends State<SavingTargetDialog> {
             final input = _controller.text.trim().replaceAll('.', '');
             final val = double.tryParse(input) ?? 0.0;
             widget.provider.setMonthlySavingTarget(val);
+            
+            // Also notify FinanceProvider to recalculate insights
+            try {
+              Provider.of<FinanceProvider>(context, listen: false).loadAllData();
+            } catch (e) {
+              debugPrint("Error updating FinanceProvider: $e");
+            }
+            
             Navigator.pop(context);
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('Target tabungan bulanan berhasil diperbarui!')),

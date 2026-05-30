@@ -55,6 +55,16 @@ class TopCategoriesList extends StatelessWidget {
 
     final List<Color> donutPalette = AppColors.getCategoryPalette(isDark);
 
+    // Pre-group transactions by category for this month to avoid O(N) scans inside the builder
+    final Map<String, List<Transaction>> categoryTransactionsMap = {};
+    for (final tx in transactions) {
+      if (tx.type == 'expense' &&
+          tx.date.year == selectedDate.year &&
+          tx.date.month == selectedDate.month) {
+        categoryTransactionsMap.putIfAbsent(tx.categoryId, () => []).add(tx);
+      }
+    }
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -101,13 +111,8 @@ class TopCategoriesList extends StatelessWidget {
               final catIcon = IconHelper.getIconData(category.iconName);
               final catColor = donutPalette[index % donutPalette.length];
 
-              // Filter transactions belonging to this category in this month
-              final catTransactions = transactions.where((tx) =>
-                tx.categoryId == catId &&
-                tx.type == 'expense' &&
-                tx.date.year == selectedDate.year &&
-                tx.date.month == selectedDate.month
-              ).toList();
+              // Read pre-filtered list directly in O(1)
+              final catTransactions = categoryTransactionsMap[catId] ?? [];
 
               return InkWell(
                 onTap: () => _showCategoryTransactionsSheet(
